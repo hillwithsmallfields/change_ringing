@@ -133,22 +133,21 @@ class Venue:
         self.satnav_longitude = 0.0
         self.satnav_latitude = 0.0
 
-    def __name(self):
-        return (self.Name
-                if hasattr(self, 'Name')
-                else (self.name
-                      if hasattr(self, 'name')
-                      else (self.name_with_dedication
-                            if hasattr(self, 'name_with_dedication')
-                            else 'Unnamed')))
+    def full_name(self):
+        for attribute in ['name_with_dedication', 'name', 'Name']:
+            if hasattr(self, attribute):
+                return getattr(self, attribute)
+            return 'Unnamed'
 
     def __str__(self):
-        return f"<Venue {self.__name()} {self.tower_id}>"
+        return f"<Venue {self.full_name()} {self.tower_id}>"
 
     def __repr__(self):
-        return f"<Venue {self.Name if hasattr(self, 'Name') else self._name if hasattr(self, '__name') else self.name_with_dedication if hasattr(self, 'name_with_dedication') else 'Unnamed'} {self.tower_id}>"
+        return f"<Venue {self.full_name()} {self.tower_id}>"
 
     def __eq__(self, other):
+        if other is None:
+            return False
         print("comparing", self, self.tower_id, "against", other, other.tower_id)
         return (self.tower_id is not None) and (self.tower_id == other.tower_id)
 
@@ -192,7 +191,7 @@ class Venue:
         return math.dist(self.xy, other.xy) / (1609.344 if miles else 1)
 
     def names(self):
-        return set([self.__name()])
+        return set([self.full_name()])
 
 class Tower(Venue):
 
@@ -220,10 +219,10 @@ class Tower(Venue):
         return self
 
     def __str__(self):
-        return "<%d-bell tower %s>" % (self.bells, self.place)
+        return "<%d-bell tower %s>" % (self.bells, self.full_name())
 
     def __repr__(self):
-        return "<%d-bell tower %s: %s>" % (self.bells, self.tower_id, self.place)
+        return "<%d-bell tower %s: %s>" % (self.bells, self.tower_id, self.full_name())
 
     def names(self):
         """Return various names by which a tower may be known."""
@@ -513,7 +512,7 @@ def filter_towers_by_command_line_args(
     if affiliation:
         towers = towers.affiliated_to(affiliation)
     if select:
-        towers = towers.select(select.split(","))
+        towers = towers.select(select.split(";"))
     if rating:
         towers = towers.rated(rating)
     if matching:
@@ -550,7 +549,7 @@ def add_tower_args(parser):
     parser.add_argument(
         "--select",
         type=str,
-        help="""Include only the named towers, given as a comma-separated list.""")
+        help="""Include only the named towers, given as a semicolon-separated list.""")
     parser.add_argument(
         "--near",
         type=str,

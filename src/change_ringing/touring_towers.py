@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 
 import argparse
 import json
@@ -26,15 +26,16 @@ class RoutingVenue(towers.Venue):
         other_id = "%s from %d" % (mode, other.tower_id)
         if other_id not in self._routes_from:
             if verbose:
-                print("Fetching the route from", other.place, "to", self.place)
+                print("Fetching the route from", other.full_name(), "to", self.full_name())
             self._routes_from[other_id] = {
-                'description': "%s route from %s to %s" % (mode, other.place, self.place),
+                'description': "%s route from %s to %s" % (mode, other.full_name(), self.full_name),
+                # TODO: Use python's osrm package?
                 'osrm': self.session.get(("http://router.project-osrm.org/route/v1/%s/%f,%f;%f,%f"
                                           % (mode, other.longitude, other.latitude, self.longitude, self.latitude)),
                                          params={'geometries': 'geojson'}).json()}
         else:
             if verbose:
-                print("Using cached route from", other.place, "to", self.place)
+                print("Using cached route from", other.full_name(), "to", self.full_name())
         return self._routes_from[other_id]
 
 class RoutingTower(RoutingVenue, towers.Tower):
@@ -66,7 +67,7 @@ class RoutingTowerCollection(towers.TowerCollection):
         for i, t in enumerate(self.tower_list):
             print("comparison list", i, t, type(t), id(t), first == t, first, type(first), id(first))
 
-        if first not in self.tower_list:
+        if first and first not in self.tower_list:
             print("first not in tower list; prepending")
             self.tower_list = [first] + self.tower_list
             # TODO: also add to self.by_id
@@ -77,7 +78,7 @@ class RoutingTowerCollection(towers.TowerCollection):
                 if tower == first:
                     self.tower_list = [tower] + self.tower_list[:i] + self.tower_list[i+1:]
                     break
-        if last not in self.tower_list:
+        if last and last not in self.tower_list:
             self.tower_list.append(last)
             # TODO: also add to self.by_id
         elif self.tower_list[-1] != last:
@@ -90,7 +91,7 @@ class RoutingTowerCollection(towers.TowerCollection):
             tower.index = i
         return len(self.tower_list)
 
-    def touring_order(self, first, last, heuristic):
+    def touring_order(self, first, last, heuristic=False):
         """Return the best order in which to visit the towers in this collection."""
         n = self.index_towers(first, last)
         if not self._touring_order:
@@ -121,10 +122,24 @@ class RoutingTowerCollection(towers.TowerCollection):
     def geojson(self, first, last, mode='driving', heuristic=False, verbose=False):
         raw = self.touring_route(first, last, mode=mode, heuristic=heuristic, verbose=verbose)
         journeys, towers = zip(*raw)
+
+        def duration_string(seconds):
+            seconds = round(seconds)
+            return "%02d:%0d2:%02d" % (
+                seconds//3600,
+                (seconds//60)%60,
+                seconds%60)
+
+        # print("geojson: journeys:", journeys)
+        # print("geojson: towers:", towers)
         journeys = [{'description': j['description'],
-                     'geometry': j['osrm']['routes'][0]['geometry']}
+                     'geometry': j['osrm']['routes'][0]['geometry'],
+                     'duration': j['osrm']['routes'][0]['legs'][0]['duration'],
+                     'distance': j['osrm']['routes'][0]['legs'][0]['distance'],
+                     }
                     for j in journeys
                     if j]
+        # print("geojson: journeys:", journeys)
         return {
             'type': 'FeatureCollection',
             'features': [
@@ -144,7 +159,12 @@ class RoutingTowerCollection(towers.TowerCollection):
                     'type': 'Feature',
                     'geometry': journey['geometry'],
                     'properties': {'type': 'route',
-                                   'description': journey['description']}
+                                   'description': journey['description'],
+                                   'duration': journey['duration'],
+                                   'time': duration_string(journey['duration']),
+                                   'distance': journey['distance'],
+                                   'miles': journey['distance'] / 1609.34,
+                    }
                 }
                 for journey in journeys
                 ]
@@ -160,12 +180,14 @@ class RoutingTowerCollection(towers.TowerCollection):
         """Load a JSON-serializable dict for all the known OSRM routes in this collection.
         Intended for persisting the caches."""
         for tower_id, cached_data in incoming.items():
-            # print("adding cached routes for", self.by_id[int(tower_id)])
-            numeric_id = int(tower_id)
-            if numeric_id in self.by_id:
-                self.by_id[numeric_id]._routes_from.update(cached_data)
-            # else:
-            #     self.by_id[numeric_id]._routes_from = cached_data
+            if tower_id and tower_id != "null":
+                # print("adding cached routes for", self.by_id[int(tower_id)])
+                # print("tower id", tower_id)
+                numeric_id = int(tower_id)
+                if numeric_id in self.by_id:
+                    self.by_id[numeric_id]._routes_from.update(cached_data)
+                # else:
+                #     self.by_id[numeric_id]._routes_from = cached_data
 
     def save_routes(self, filename):
         """Save the routes to a JSON file."""
@@ -250,8 +272,10 @@ def main(
         if last:
             last = tower_list[last][0]
         if order:
-            order, total_distance = tower_list.touring_order(first, last, mode=mode)
-            print(order, total_distance)
+            order, total_distance = tower_list.touring_order(first, last)
+            for i, t in enumerate(order):
+                print(i, t)
+            print("total distance", total_distance)
         if route:
             with open(route, 'w') as json_stream:
                 json.dump(tower_list.touring_route(mode=mode,
