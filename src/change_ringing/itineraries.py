@@ -228,7 +228,9 @@ def session_to_html(session_data,
                T.td(class_='end_time time')[tower['End time']],
                T.td(class_='bells')[tower['Bells']],
                T.td(class_='weight')[tower['Weight']],
-               T.td(class_='tower_name')[linked(tower)]]
+               T.td(class_='tower_name')[linked(tower)],
+               T.td(class_='osm')[T.a(href=f"https://www.openstreetmap.org/#map=18/{tower['Latitude']}/{tower['Longitude']}")["Map"]],
+               ]
           for tower in sorted(session_data[session], key=lambda tower: tower['Sequence'])]]]]
 
 def lunch_to_html(todays_pubs):
