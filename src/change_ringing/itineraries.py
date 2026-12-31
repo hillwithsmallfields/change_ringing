@@ -54,15 +54,6 @@ AMENITY_TABLE_POSTAMBLE = """\\end{tabular}
 \\endgroup
 """
 
-DAY_LABELS = {
-    "Friday": "Travel day for some",
-    "Saturday": "Arrival day",
-    "Sunday": "The south-western loop",
-    "Monday": "Taunton",
-    "Tuesday": "The coast",
-    "Wednesday": "Over the hills and far away",
-}
-
 def get_args():
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -88,20 +79,26 @@ def get_args():
         default="Friday, Saturday, Sunday, Monday, Tuesday, Wednesday",
         help="""Comma-separated list of days in order.  Spaces are stripped.""")
     parser.add_argument(
+        "--label",
+        nargs=2,
+        action='append',
+        help="""Label for a day.  Takes two arguments (the day and the label),
+        and may be repeated.""")
+    parser.add_argument(
         "--pubs", "-p",
-        default="~/Sync/ringing/GW2027/pubs.csv",
+        default="~/ringing/pubs.csv",
         help="""The name of the CSV file containing the eating place definitions.""")
     parser.add_argument(
         "--day-notes", "-d",
-        default="~/Sync/ringing/GW2027/day-notes/*.txt",
+        default="~/ringing/day-notes/*.txt",
         help="""A glob expression (wildcard) defining where notes for each day are found.""")
     parser.add_argument(
         "--title", "-T",
-        default="CUGCR Guild Week 2027",
+        default="Ringing tour",
         help="""The title to put on the output pages.""")
     parser.add_argument(
         "--amenities",
-        default="~/Sync/ringing/GW2027/amenities.csv",
+        default="~/ringing/amenities.csv",
         help="""The name of an amenities file to incorporate in the output.""")
     parser.add_argument(
         "--latex", "-l",
@@ -175,12 +172,13 @@ def output_LaTeX(latex_file,
                  amenities=None,
                  lunch_in_middle=True,
                  notes_at_top=False,
+                 day_labels={},
                  tower_id_column='Name with dedication'):
     with open(latex_file, 'w') as texstream:
         texstream.write(PREAMBLE % title)
         for day_name in days:
             day_to_LaTeX(texstream,
-                         day_name, DAY_LABELS[day_name],
+                         day_name, day_labels.get(day_name, ""),
                          towers_by_day[day_name], pubs.get(day_name, []), day_notes.get(day_name, ""))
         if amenities:
             texstream.write("\\section*{Local amenities}")
@@ -195,11 +193,13 @@ def assemble_itineraries(title,
                          towers,
                          pubs,
                          days,
+                         label,
                          day_notes,
                          amenities,
                          latex,
                          html,
                          tower_id_column='Name with dedication'):
+    label = dict(label)
     towers_by_day = collections.defaultdict(lambda: collections.defaultdict(list))
     for tower in csv.DictReader(open(os.path.expanduser(towers))):
         if (day := tower["Day"]):
@@ -214,10 +214,10 @@ def assemble_itineraries(title,
     amenities = os.path.expanduser(amenities)
     if os.path.exists(amenities):
         amenity_data = list(csv.DictReader(open(amenities)))
-        print("Amenities are", amenity_data)
     day_names = [d.strip() for d in days.split(',')]
     output_LaTeX(latex, title,
                  day_names, towers_by_day, pub_data, day_notes_data,
+                 day_labels = label,
                  amenities=amenity_data, tower_id_column=tower_id_column)
     os.system(f"pdflatex {latex}")
 
