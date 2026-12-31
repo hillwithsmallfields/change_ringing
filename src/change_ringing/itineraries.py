@@ -231,7 +231,20 @@ def notes_to_html(notes):
     return [[T.p[note] for note in notes]]
 
 def amenities_to_html(amenities):
-    return []
+    def linked(amenity):
+        name = amenity['Amenity']
+        url = amenity['Website']
+        return T.a(href=url)[name] if url else name
+    return (T.div(class_='amenities_table')[
+        T.h2["Local amenities"],
+        T.table(class_='amenities')[
+        [T.tr[T.th(class_='amenity_name')[linked(amenity)],
+              T.td[amenity['Location']],
+              T.td[amenity['Telephone']],
+              T.td[amenity['Serving food'] or amenity['Open']]]
+         for amenity in amenities]]]
+            if amenities
+            else [])
 
 def day_to_html(day_name,
                 day_label,
