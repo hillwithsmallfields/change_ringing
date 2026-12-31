@@ -57,6 +57,9 @@ AMENITY_TABLE_POSTAMBLE = """\\end{tabular}
 \\endgroup
 """
 
+def expand_filename(filename):
+    return os.path.expanduser(os.path.expandvars(filename))
+
 def get_args():
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -111,6 +114,9 @@ def get_args():
     parser.add_argument(
         "--html", "-w",
         help="""The name of the HTML file to write.""")
+    parser.add_argument(
+        "--style",
+    )
     return vars(parser.parse_args())
 
 def session_to_LaTeX(
@@ -204,16 +210,20 @@ def session_to_html(session_data,
         return T.a(href=f"https://dove.cccbr.org.uk/tower/{doved}")[name] if doved else name
 
     return [T.table(class_='session')[
-        [[T.tr[T.td(class_='time')[tower['Start time']],
-               T.td(class_='time')[tower['End time']],
+        [[T.tr[T.td(class_='start_time time')[tower['Start time']],
+               T.td(class_='end_time time')[tower['End time']],
                T.td(class_='bells')[tower['Bells']],
                T.td(class_='weight')[tower['Weight']],
-               T.td(class_='name')[linked(tower)]]
+               T.td(class_='tower_name')[linked(tower)]]
           for tower in sorted(session_data[session], key=lambda tower: tower['Sequence'])]]]]
 
 def lunch_to_html(todays_pubs):
+    def linked(pub):
+        url = pub.get('URL')
+        name = pub['Name']
+        return T.a(href=url)[name] if url else name
     return [T.table(class_='eating_places')[
-        [[T.tr[T.td(class_='name')[pub['Name']],
+        [[T.tr[T.td(class_='pub_name')[linked(pub)],
                T.td(class_='annotation')[pub['Annotation']]]]
                     for pub in todays_pubs]]]
 
@@ -251,6 +261,7 @@ def output_html(html_file,
                 lunch_in_middle=True,
                 notes_at_top=False,
                 day_labels={},
+                style=None,
                 tower_id_column='Name with dedication'):
     with open(html_file, 'w') as webstream:
         webstream.write(
@@ -264,7 +275,8 @@ def output_html(html_file,
                                        day_notes.get(day_name, ""))]
                          for day_name in days]],
                        amenities_to_html(amenities)],
-                title=title)))
+                title=title,
+                style_text=open(expand_filename(style)).read() if style else "")))
 
 def assemble_itineraries(title,
                          towers,
@@ -275,20 +287,21 @@ def assemble_itineraries(title,
                          amenities,
                          latex,
                          html,
+                         style=None,
                          tower_id_column='Name with dedication'):
     label = dict(label)
     towers_by_day = collections.defaultdict(lambda: collections.defaultdict(list))
-    for tower in csv.DictReader(open(os.path.expanduser(towers))):
+    for tower in csv.DictReader(open(expand_filename(towers))):
         if (day := tower["Day"]):
             towers_by_day[day][tower["Session"]].append(tower)
     pub_data = collections.defaultdict(list)
-    for pub in csv.DictReader(open(os.path.expanduser(pubs))):
+    for pub in csv.DictReader(open(expand_filename(pubs))):
         if (day := pub["Day"]):
             pub_data[day].append(pub)
     day_notes_data = {os.path.basename(filename).split(".")[0]: [paragraph.replace("\n", " ").strip()
                                                                  for paragraph in open(filename).read().split("\n\n")]
-                      for filename in glob.glob(os.path.expanduser(day_notes))}
-    amenities = os.path.expanduser(amenities)
+                      for filename in glob.glob(expand_filename(day_notes))}
+    amenities = expand_filename(amenities)
     if os.path.exists(amenities):
         amenity_data = list(csv.DictReader(open(amenities)))
     day_names = [d.strip() for d in days.split(',')]
@@ -300,6 +313,7 @@ def assemble_itineraries(title,
     output_html(html, title,
                 day_names, towers_by_day, pub_data, day_notes_data,
                 day_labels = label,
+                style=style,
                 amenities=amenity_data, tower_id_column=tower_id_column)
 
 if __name__ == "__main__":
