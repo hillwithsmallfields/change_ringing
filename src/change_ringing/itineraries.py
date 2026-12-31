@@ -119,6 +119,9 @@ def get_args():
         default="itineraries.tex",
         help="""The name of the LaTeX file to write.""")
     parser.add_argument(
+        "--icalendar",
+        help="""The name of a file to write the itinerary to as in icalendar format.""")
+    parser.add_argument(
         "--html", "-w",
         help="""The name of the HTML file to write.""")
     parser.add_argument(
@@ -303,17 +306,21 @@ def output_html(html_file,
                 title=title,
                 style_text=open(expand_filename(style)).read() if style else "")))
 
-def output_icalendar(icalendar_filename, towers_by_day, day_names):
+def output_icalendar(icalendar_filename, towers_by_day, day_names, tower_id_column='Name with dedication'):
     if icalendar_filename:
-        pass
-        # calendar = Calendar.new()
-        # calendar.prodid = "ringing itinerary processor"
-        # for day_name in day_names:
-        #     for session_name in ("morning", "afternoon", "evening"):
-        #         for event in towers_by_day[day_name][session_name]:
-        #             event = Event.new(
-        #                 start=datetime.datetime.combine(),
-        #                 end=datetime.datetime.combine()
+        calendar = Calendar.new()
+        calendar.prodid = "ringing itinerary processor"
+        for day_name in day_names:
+            for session_name in ("morning", "afternoon", "evening"):
+                for event in towers_by_day[day_name][session_name]:
+                    date = datetime.date.fromisoformat(day_name)
+                    if (raw_start := event['Start time']) and (raw_end := event['End time']):
+                        calendar.add_component(Event.new(
+                            start=datetime.datetime.combine(date, datetime.datetime.strptime(raw_start, "%H:%M").time()),
+                            end=datetime.datetime.combine(date, datetime.datetime.strptime(raw_end, "%H:%M").time()),
+                            summary = f"Ring at {event[tower_id_column]}"))
+        with open(icalendar_filename, 'w') as calstream:
+            calstream.write(calendar.to_ical().decode())
 
 def assemble_itineraries(title,
                          towers,
@@ -369,7 +376,7 @@ def assemble_itineraries(title,
                 day_labels = label,
                 style=style,
                 amenities=amenity_data, tower_id_column=tower_id_column)
-    output_icalendar(icalendar, towers_by_day, day_names)
+    output_icalendar(icalendar, towers_by_day, day_names, tower_id_column=tower_id_column)
 
 if __name__ == "__main__":
     assemble_itineraries(**get_args())
