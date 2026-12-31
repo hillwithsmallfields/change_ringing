@@ -8,6 +8,9 @@ import csv
 import glob
 import os
 
+from expressionive.expressionive import htmltags as T
+from expressionive import exprpages
+
 PREAMBLE = """\\documentclass[11pt,a4paper]{article}
 \\usepackage[margin=2cm]{geometry}
 \\usepackage{array}
@@ -68,7 +71,8 @@ def get_args():
         - Weight
         - Day which is matched against the day names given with --days
         - Session which should be 'morning', 'afternoon', or 'evening'
-        - Sequence
+        - Sequence which is used to sort the towers in a session into their time order
+                   as start times may not have been filled in while developing the tour
         """)
     parser.add_argument(
         "--tower-id-column", "-i",
@@ -189,6 +193,79 @@ def output_LaTeX(latex_file,
             texstream.write(AMENITY_TABLE_POSTAMBLE)
         texstream.write("\\end{document}\n")
 
+def session_to_html(session_data,
+                    session,
+                    ruled=False,
+                    tower_id_column='Name with dedication'):
+
+    def linked(tower):
+        name = tower[tower_id_column]
+        doved = tower["Dove ID"]
+        return T.a(href=f"https://dove.cccbr.org.uk/tower/{doved}")[name] if doved else name
+
+    return [T.table(class_='session')[
+        [[T.tr[T.td(class_='time')[tower['Start time']],
+               T.td(class_='time')[tower['End time']],
+               T.td(class_='bells')[tower['Bells']],
+               T.td(class_='weight')[tower['Weight']],
+               T.td(class_='name')[linked(tower)]]
+          for tower in sorted(session_data[session], key=lambda tower: tower['Sequence'])]]]]
+
+def lunch_to_html(todays_pubs):
+    return [T.table(class_='eating_places')[
+        [[T.tr[T.td(class_='name')[pub['Name']],
+               T.td(class_='annotation')[pub['Annotation']]]]
+                    for pub in todays_pubs]]]
+
+def notes_to_html(notes):
+    return [[T.p[note] for note in notes]]
+
+def amenities_to_html(amenities):
+    return []
+
+def day_to_html(day_name,
+                day_label,
+                towers_by_session,
+                pubs_for_today,
+                notes_for_today,
+                lunch_in_middle=True,
+                notes_at_top=False,
+                tower_id_column='Name with dedication'):
+    return [
+        notes_to_html(notes_for_today) if notes_at_top else [],
+        session_to_html(towers_by_session, "morning", tower_id_column=tower_id_column),
+        lunch_to_html(pubs_for_today) if lunch_in_middle else [],
+        session_to_html(towers_by_session, "afternoon", tower_id_column=tower_id_column),
+        session_to_html(towers_by_session, "evening", tower_id_column=tower_id_column),
+        lunch_to_html(pubs_for_today) if not lunch_in_middle else [],
+        notes_to_html(notes_for_today) if not notes_at_top else [],
+    ]
+
+def output_html(html_file,
+                title,
+                days,
+                towers_by_day,
+                pubs,
+                day_notes,
+                amenities=None,
+                lunch_in_middle=True,
+                notes_at_top=False,
+                day_labels={},
+                tower_id_column='Name with dedication'):
+    with open(html_file, 'w') as webstream:
+        webstream.write(
+            str(exprpages.page_text(
+                T.body[T.h1[title],
+                       [[T.div[
+                           T.h2[day_name, ": ", day_labels.get(day_name, "")],
+                           day_to_html(day_name, day_labels.get(day_name, ""),
+                                       towers_by_day[day_name],
+                                       pubs.get(day_name, []),
+                                       day_notes.get(day_name, ""))]
+                         for day_name in days]],
+                       amenities_to_html(amenities)],
+                title=title)))
+
 def assemble_itineraries(title,
                          towers,
                          pubs,
@@ -220,6 +297,10 @@ def assemble_itineraries(title,
                  day_labels = label,
                  amenities=amenity_data, tower_id_column=tower_id_column)
     os.system(f"pdflatex {latex}")
+    output_html(html, title,
+                day_names, towers_by_day, pub_data, day_notes_data,
+                day_labels = label,
+                amenities=amenity_data, tower_id_column=tower_id_column)
 
 if __name__ == "__main__":
     assemble_itineraries(**get_args())
