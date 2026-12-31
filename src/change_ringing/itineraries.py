@@ -5,11 +5,13 @@
 import argparse
 import collections
 import csv
+import datetime
 import glob
 import os
 
 from expressionive.expressionive import htmltags as T
 from expressionive import exprpages
+from icalendar import Calendar, Event
 
 PREAMBLE = """\\documentclass[11pt,a4paper]{article}
 \\usepackage[margin=2cm]{geometry}
@@ -30,7 +32,7 @@ TOWER_TABLE_PREAMBLE = """
 """
 
 TOWER_TABLE_HEAD = """
-\\hline
+\\hlinetime
 \\textbf{Start} & \\textbf{End} & \\textbf{Bells} \\textbf{Weight} \\textbf{Tower} \\\\
 \\hline
 """
@@ -82,9 +84,16 @@ def get_args():
         default="Name with dedication",
         help="""The name of the column in the towers file giving the name of the tower.""")
     parser.add_argument(
+        "--first-day",
+        help="""The first day of the tour, as an ISOdate.""")
+    parser.add_argument(
         "--days",
         default="Friday, Saturday, Sunday, Monday, Tuesday, Wednesday",
         help="""Comma-separated list of days in order.  Spaces are stripped.""")
+    parser.add_argument(
+        "--date-format",
+        default="%A",
+        help="""The date format to use (see strftime in the python datetime.date documentation).""")
     parser.add_argument(
         "--label",
         nargs=2,
@@ -93,11 +102,9 @@ def get_args():
         and may be repeated.""")
     parser.add_argument(
         "--pubs", "-p",
-        default="~/ringing/pubs.csv",
         help="""The name of the CSV file containing the eating place definitions.""")
     parser.add_argument(
         "--day-notes", "-d",
-        default="~/ringing/day-notes/*.txt",
         help="""A glob expression (wildcard) defining where notes for each day are found.""")
     parser.add_argument(
         "--title", "-T",
@@ -153,6 +160,7 @@ def notes_to_LaTeX(stream, notes):
 
 def day_to_LaTeX(stream,
                  day_name,
+                 date_format,
                  day_label,
                  towers_by_session,
                  pubs_for_today,
@@ -160,7 +168,7 @@ def day_to_LaTeX(stream,
                  lunch_in_middle=True,
                  notes_at_top=False,
                  tower_id_column='Name with dedication'):
-    stream.write("\\section*{%s: %s}" % (day_name, day_label))
+    stream.write("\\section*{%s: %s}" % (datetime.date.fromisoformat(day_name).strftime(date_format), day_label))
     if notes_at_top:
         notes_to_LaTeX(stream, notes_for_today)
     session_to_LaTeX(stream, towers_by_session, "morning", tower_id_column=tower_id_column)
@@ -176,9 +184,10 @@ def day_to_LaTeX(stream,
 def output_LaTeX(latex_file,
                  title,
                  days,
+                 date_format,
                  towers_by_day,
-                 pubs,
-                 day_notes,
+                 pubs=None,
+                 day_notes=None,
                  amenities=None,
                  lunch_in_middle=True,
                  notes_at_top=False,
@@ -188,8 +197,10 @@ def output_LaTeX(latex_file,
         texstream.write(PREAMBLE % title)
         for day_name in days:
             day_to_LaTeX(texstream,
-                         day_name, day_labels.get(day_name, ""),
-                         towers_by_day[day_name], pubs.get(day_name, []), day_notes.get(day_name, ""))
+                         day_name, date_format, day_labels.get(day_name, ""),
+                         towers_by_day[day_name],
+                         pubs.get(day_name, []) if pubs else [],
+                         day_notes.get(day_name, "") if day_notes else "")
         if amenities:
             texstream.write("\\section*{Local amenities}")
             texstream.write(AMENITY_TABLE_PREAMBLE)
@@ -267,6 +278,7 @@ def day_to_html(day_name,
 def output_html(html_file,
                 title,
                 days,
+                date_format,
                 towers_by_day,
                 pubs,
                 day_notes,
@@ -281,7 +293,7 @@ def output_html(html_file,
             str(exprpages.page_text(
                 T.body[T.h1[title],
                        [[T.div[
-                           T.h2[day_name, ": ", day_labels.get(day_name, "")],
+                           T.h2[datetime.date.fromisoformat(day_name).strftime(date_format), ": ", day_labels.get(day_name, "")],
                            day_to_html(day_name, day_labels.get(day_name, ""),
                                        towers_by_day[day_name],
                                        pubs.get(day_name, []),
@@ -291,43 +303,73 @@ def output_html(html_file,
                 title=title,
                 style_text=open(expand_filename(style)).read() if style else "")))
 
+def output_icalendar(icalendar_filename, towers_by_day, day_names):
+    if icalendar_filename:
+        pass
+        # calendar = Calendar.new()
+        # calendar.prodid = "ringing itinerary processor"
+        # for day_name in day_names:
+        #     for session_name in ("morning", "afternoon", "evening"):
+        #         for event in towers_by_day[day_name][session_name]:
+        #             event = Event.new(
+        #                 start=datetime.datetime.combine(),
+        #                 end=datetime.datetime.combine()
+
 def assemble_itineraries(title,
                          towers,
                          pubs,
+                         first_day,
                          days,
+                         date_format,
                          label,
                          day_notes,
                          amenities,
                          latex,
                          html,
+                         icalendar=None,
                          style=None,
                          tower_id_column='Name with dedication'):
-    label = dict(label)
+    label = dict(label) if label else {}
     towers_by_day = collections.defaultdict(lambda: collections.defaultdict(list))
     for tower in csv.DictReader(open(expand_filename(towers))):
         if (day := tower["Day"]):
             towers_by_day[day][tower["Session"]].append(tower)
     pub_data = collections.defaultdict(list)
-    for pub in csv.DictReader(open(expand_filename(pubs))):
-        if (day := pub["Day"]):
-            pub_data[day].append(pub)
-    day_notes_data = {os.path.basename(filename).split(".")[0]: [paragraph.replace("\n", " ").strip()
-                                                                 for paragraph in open(filename).read().split("\n\n")]
-                      for filename in glob.glob(expand_filename(day_notes))}
+    if pubs:
+        for pub in csv.DictReader(open(expand_filename(pubs))):
+            if (day := pub["Day"]):
+                pub_data[day].append(pub)
+    day_notes_data = ({os.path.basename(filename).split(".")[0]: [paragraph.replace("\n", " ").strip()
+                                                                  for paragraph in open(filename).read().split("\n\n")]
+                       for filename in glob.glob(expand_filename(day_notes))}
+                      if day_notes
+                      else {})
     amenities = expand_filename(amenities)
     if os.path.exists(amenities):
         amenity_data = list(csv.DictReader(open(amenities)))
-    day_names = [d.strip() for d in days.split(',')]
+    first_day = datetime.date.fromisoformat(first_day) if first_day else None
+    try:                        # days can be a number of days, or a list of days
+        day_count = int(days)
+        if first_day:
+            day_names = [(first_day+datetime.timedelta(days=i)).isoformat()
+                         for i in range(day_count)]
+        else:
+            raise RuntimeError("If --days is a count, --first-day must be given")
+    except ValueError:
+        # days was not a number, so treat it as a list
+        day_names = [d.strip() for d in days.split(',')] if days else []
+        day_count = len(day_names)
     output_LaTeX(latex, title,
-                 day_names, towers_by_day, pub_data, day_notes_data,
+                 day_names, date_format, towers_by_day, pub_data, day_notes_data,
                  day_labels = label,
                  amenities=amenity_data, tower_id_column=tower_id_column)
     os.system(f"pdflatex {latex}")
     output_html(html, title,
-                day_names, towers_by_day, pub_data, day_notes_data,
+                day_names, date_format, towers_by_day, pub_data, day_notes_data,
                 day_labels = label,
                 style=style,
                 amenities=amenity_data, tower_id_column=tower_id_column)
+    output_icalendar(icalendar, towers_by_day, day_names)
 
 if __name__ == "__main__":
     assemble_itineraries(**get_args())
